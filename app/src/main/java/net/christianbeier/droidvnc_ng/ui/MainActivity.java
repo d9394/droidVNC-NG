@@ -94,6 +94,7 @@ import net.christianbeier.droidvnc_ng.input.InputKeyShortcut;
 import net.christianbeier.droidvnc_ng.input.InputKeyShortcutSetupActivity;
 import net.christianbeier.droidvnc_ng.input.InputKeysyms;
 import net.christianbeier.droidvnc_ng.input.InputRequestActivity;
+import net.christianbeier.droidvnc_ng.mcp.McpServer;
 import net.christianbeier.droidvnc_ng.server.ClientList;
 
 import java.net.NetworkInterface;
@@ -595,6 +596,74 @@ public class MainActivity extends AppCompatActivity {
         });
         showPointers.setEnabled(!prefs.getBoolean(Constants.PREFS_KEY_SETTINGS_VIEW_ONLY, mDefaults.getViewOnly()));
 
+        final SwitchMaterial mcp = findViewById(R.id.settings_mcp);
+        mcp.setChecked(prefs.getBoolean(Constants.PREFS_KEY_SETTINGS_MCP_ENABLED, false));
+        mcp.setOnCheckedChangeListener((compoundButton, b) -> {
+            SharedPreferences.Editor ed = prefs.edit();
+            ed.putBoolean(Constants.PREFS_KEY_SETTINGS_MCP_ENABLED, b);
+            ed.apply();
+            restartMcpServerIfRunning();
+        });
+
+        final EditText mcpPort = findViewById(R.id.settings_mcp_port);
+        mcpPort.setText(String.valueOf(prefs.getInt(Constants.PREFS_KEY_SETTINGS_MCP_PORT, McpServer.DEFAULT_PORT)));
+        mcpPort.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence charSequence, int i, int i1, int i2) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence charSequence, int i, int i1, int i2) {
+                try {
+                    SharedPreferences.Editor ed = prefs.edit();
+                    ed.putInt(Constants.PREFS_KEY_SETTINGS_MCP_PORT, Integer.parseInt(charSequence.toString()));
+                    ed.apply();
+                } catch(NumberFormatException e) {
+                    // nop
+                }
+            }
+
+            @Override
+            public void afterTextChanged(Editable editable) {
+                if(mcpPort.getText().length() == 0) {
+                    // reset to default by removing the preference
+                    mcpPort.setHint(String.valueOf(McpServer.DEFAULT_PORT));
+                    SharedPreferences.Editor ed = prefs.edit();
+                    ed.remove(Constants.PREFS_KEY_SETTINGS_MCP_PORT);
+                    ed.apply();
+                }
+            }
+        });
+        // apply the port when leaving the field, avoids restart on every keystroke
+        mcpPort.setOnFocusChangeListener((v, hasFocus) -> {
+            if(!hasFocus) {
+                restartMcpServerIfRunning();
+            }
+            mcpPort.setSelection(mcpPort.getText().length());
+        });
+
+        final EditText mcpToken = findViewById(R.id.settings_mcp_token);
+        mcpToken.setText(prefs.getString(Constants.PREFS_KEY_SETTINGS_MCP_TOKEN, ""));
+        mcpToken.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence charSequence, int i, int i1, int i2) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence charSequence, int i, int i1, int i2) {
+                SharedPreferences.Editor ed = prefs.edit();
+                ed.putString(Constants.PREFS_KEY_SETTINGS_MCP_TOKEN, charSequence.toString());
+                ed.apply();
+            }
+
+            @Override
+            public void afterTextChanged(Editable editable) {
+            }
+        });
+        // the token is checked on every request, no server restart needed
+        // move cursor to end of text
+        mcpToken.setOnFocusChangeListener((v, hasFocus) -> mcpToken.setSelection(mcpToken.getText().length()));
+
         final SwitchMaterial viewOnly = findViewById(R.id.settings_view_only);
         viewOnly.setChecked(prefs.getBoolean(Constants.PREFS_KEY_SETTINGS_VIEW_ONLY, mDefaults.getViewOnly()));
         viewOnly.setOnCheckedChangeListener((compoundButton, b) -> {
@@ -870,6 +939,18 @@ public class MainActivity extends AppCompatActivity {
         String name = key != null ? getString(key.getLabelRes()) : InputKeysyms.INSTANCE.nameOf(chord.getKeysym());
         label.append(name != null ? name : getString(R.string.key_label_none));
         return TextUtils.htmlEncode(label.toString());
+    }
+
+    /**
+     * Re-reads the MCP settings and applies them to a running MCP server.
+     * Does nothing when the server is not running (it will pick up the
+     * settings when the VNC server is started).
+     */
+    private void restartMcpServerIfRunning() {
+        if(McpServer.isRunning()) {
+            McpServer.stop();
+            McpServer.start(this);
+        }
     }
 
     private void updatePermissionsDisplay() {
