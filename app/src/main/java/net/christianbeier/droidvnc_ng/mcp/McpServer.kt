@@ -236,14 +236,14 @@ object McpServer {
 
     private fun handleRpc(body: String): RpcResult {
         return try {
-            val root = JSONObject(body)
-            val hasId = root.has("id") && !root.isNull("id")
+            val request = JSONObject(body)
+            val hasId = request.has("id") && !request.isNull("id")
             if (!hasId) {
                 // notification, e.g. "notifications/initialized": acknowledge
                 return RpcResult(202, null, null)
             }
-            val method = root.optString("method", "")
-            val params = root.optJSONObject("params")
+            val method = request.optString("method", "")
+            val params = request.optJSONObject("params")
             val result = when (method) {
                 "initialize" -> JSONObject().apply {
                     put("protocolVersion", params?.optString("protocolVersion")?.takeIf { it.isNotEmpty() } ?: MCP_PROTOCOL_VERSION)
@@ -261,9 +261,9 @@ object McpServer {
                 "ping" -> JSONObject()
                 "tools/list" -> JSONObject().put("tools", toolDefinitions())
                 "tools/call" -> callTool(params)
-                else -> return jsonRpcError(32601, "Method not found: $method", root)
+                else -> return jsonRpcError(32601, "Method not found: $method", request)
             }
-            RpcResult(200, JSONObject().put("jsonrpc", "2.0").put("id", root.get("id")).put("result", result).toString(), null)
+            RpcResult(200, JSONObject().put("jsonrpc", "2.0").put("id", request.get("id")).put("result", result).toString(), null)
         } catch (e: Exception) {
             Log.e(TAG, "RPC handling failed: $e")
             RpcResult(400, JSONObject()

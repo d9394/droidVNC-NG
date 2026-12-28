@@ -1803,8 +1803,8 @@ public class InputService extends AccessibilityService {
 					if (window.getDisplayId() != Display.DEFAULT_DISPLAY) {
 						continue;
 					}
-					AccessibilityNodeInfo {{ADMIN_aabbd2d6}} = window.getRoot();
-					if ({{ADMIN_aabbd2d6}} == null) {
+					AccessibilityNodeInfo a11yNode = window.getRoot();
+					if (a11yNode == null) {
 						continue;
 					}
 					JSONObject jw = new JSONObject();
@@ -1815,13 +1815,13 @@ public class InputService extends AccessibilityService {
 					Rect r = new Rect();
 					window.getBoundsInScreen(r);
 					jw.put("bounds", new JSONArray().put(r.left).put(r.top).put(r.right).put(r.bottom));
-					jw.put("{{ADMIN_aabbd2d6}}", nodeToJson({{ADMIN_aabbd2d6}}, 0, maxDepth, maxChildren));
+					jw.put("node", nodeToJson(a11yNode, 0, maxDepth, maxChildren));
 					windows.put(jw);
 				}
 			} else {
-				AccessibilityNodeInfo {{ADMIN_aabbd2d6}} = s.getRootInActiveWindow();
-				if ({{ADMIN_aabbd2d6}} != null) {
-					windows.put(new JSONObject().put("{{ADMIN_aabbd2d6}}", nodeToJson({{ADMIN_aabbd2d6}}, 0, maxDepth, maxChildren)));
+				AccessibilityNodeInfo a11yNode = s.getRootInActiveWindow();
+				if (a11yNode != null) {
+					windows.put(new JSONObject().put("node", nodeToJson(a11yNode, 0, maxDepth, maxChildren)));
 				}
 			}
 			return new JSONObject().put("windows", windows).toString();
@@ -1913,15 +1913,15 @@ public class InputService extends AccessibilityService {
 					if (window.getDisplayId() != Display.DEFAULT_DISPLAY) {
 						continue;
 					}
-					AccessibilityNodeInfo {{ADMIN_aabbd2d6}} = window.getRoot();
-					if ({{ADMIN_aabbd2d6}} != null) {
-						collectMatches({{ADMIN_aabbd2d6}}, text, desc, viewId, cls, clickableOnly, matchesList, 20);
+					AccessibilityNodeInfo a11yNode = window.getRoot();
+					if (a11yNode != null) {
+						collectMatches(a11yNode, text, desc, viewId, cls, clickableOnly, matchesList, 20);
 					}
 				}
 			} else {
-				AccessibilityNodeInfo {{ADMIN_aabbd2d6}} = s.getRootInActiveWindow();
-				if ({{ADMIN_aabbd2d6}} != null) {
-					collectMatches({{ADMIN_aabbd2d6}}, text, desc, viewId, cls, clickableOnly, matchesList, 20);
+				AccessibilityNodeInfo a11yNode = s.getRootInActiveWindow();
+				if (a11yNode != null) {
+					collectMatches(a11yNode, text, desc, viewId, cls, clickableOnly, matchesList, 20);
 				}
 			}
 			if (index >= 0) {
