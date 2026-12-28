@@ -34,6 +34,12 @@ android {
             optimization {
                 enable = true
             }
+            /*
+                Sign release builds with the auto-generated debug key so the
+                CI-produced APK is directly installable. Swap for a real
+                keystore before distributing beyond personal use.
+             */
+            signingConfig signingConfigs.debug
         }
     }
 
