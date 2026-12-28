@@ -70,6 +70,7 @@ object McpServer {
      * usable. No-op when already running, so MainService can call this from
      * every onCreate().
      */
+    @JvmStatic
     fun start(context: Context) {
         if (running) return
 
@@ -110,6 +111,7 @@ object McpServer {
         }.also { it.name = "McpServer"; it.start() }
     }
 
+    @JvmStatic
     fun stop() {
         running = false
         try {
@@ -119,6 +121,7 @@ object McpServer {
         serverSocket = null
     }
 
+    @JvmStatic
     fun isRunning(): Boolean = running
 
     /*
