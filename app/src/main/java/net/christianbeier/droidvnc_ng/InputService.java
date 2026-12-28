@@ -44,6 +44,7 @@ import android.view.accessibility.AccessibilityWindowInfo;
 
 import androidx.annotation.Keep;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 import androidx.annotation.UiThread;
 import androidx.annotation.WorkerThread;
@@ -55,9 +56,15 @@ import net.christianbeier.droidvnc_ng.input.InputKeysymToUnicode;
 import net.christianbeier.droidvnc_ng.input.InputPointerView;
 
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 @SuppressLint("AccessibilityPolicy")
 public class InputService extends AccessibilityService {
@@ -1605,5 +1612,401 @@ public class InputService extends AccessibilityService {
 		}
 
 		return null;
+	}
+
+	/*
+	    ---------- MCP bridge ----------
+	    Public static entry points the MCP server (see mcp/McpServer.kt) calls
+	    into. They reuse the same gesture, accessibility-node and screenshot
+	    machinery the VNC input path uses, so behaviour is identical to what a
+	    remote user with a VNC client would get.
+	 */
+
+	/** Result callback for {@link #mcpScreenshot(int, McpScreenshotCallback)}: bitmap is null on failure. */
+	public interface McpScreenshotCallback {
+		void onResult(@Nullable Bitmap bitmap, int errorCode);
+	}
+
+	/**
+	 * Takes a one-shot screenshot of the given display via the accessibility
+	 * API (Android 11+) and hands over a software copy of the bitmap.
+	 */
+	@RequiresApi(api = Build.VERSION_CODES.R)
+	public static void mcpScreenshot(int displayId, McpScreenshotCallback cb) {
+		InputService s = instance;
+		if (s == null) {
+			cb.onResult(null, -1);
+			return;
+		}
+		s.takeScreenshot(displayId, s.getMainExecutor(), new TakeScreenshotCallback() {
+			@Override
+			public void onSuccess(@NonNull ScreenshotResult result) {
+				try {
+					Bitmap hw = Bitmap.wrapHardwareBuffer(result.getHardwareBuffer(), result.getColorSpace());
+					Bitmap sw = hw != null ? hw.copy(Bitmap.Config.ARGB_8888, false) : null;
+					if (hw != null) {
+						hw.recycle();
+					}
+					result.getHardwareBuffer().close();
+					cb.onResult(sw, sw != null ? 0 : -2);
+				} catch (Exception e) {
+					cb.onResult(null, -3);
+				}
+			}
+
+			@Override
+			public void onFailure(int errorCode) {
+				cb.onResult(null, errorCode);
+			}
+		});
+	}
+
+	/** Dispatches a tap at the given screen coordinates. */
+	public static void mcpTap(int x, int y, int durationMs) {
+		InputService s = instance;
+		if (s == null) {
+			throw new IllegalStateException("InputService not connected");
+		}
+		Path path = new Path();
+		path.moveTo(x, y);
+		GestureDescription.Builder builder = new GestureDescription.Builder();
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+			builder.setDisplayId(Display.DEFAULT_DISPLAY);
+		}
+		builder.addStroke(new GestureDescription.StrokeDescription(path, 0, Math.max(durationMs, 1)));
+		s.dispatchGesture(builder.build(), null, null);
+	}
+
+	/** Dispatches a swipe from (x1,y1) to (x2,y2). */
+	public static void mcpSwipe(int x1, int y1, int x2, int y2, int durationMs) {
+		InputService s = instance;
+		if (s == null) {
+			throw new IllegalStateException("InputService not connected");
+		}
+		Path path = new Path();
+		path.moveTo(Math.max(x1, 0), Math.max(y1, 0));
+		path.lineTo(Math.max(x2, 0), Math.max(y2, 0));
+		GestureDescription.Builder builder = new GestureDescription.Builder();
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+			builder.setDisplayId(Display.DEFAULT_DISPLAY);
+		}
+		builder.addStroke(new GestureDescription.StrokeDescription(path, 0, Math.max(durationMs, 1)));
+		s.dispatchGesture(builder.build(), null, null);
+	}
+
+	/**
+	 * Dispatches a press-hold-move-release drag: first a continued stroke that
+	 * dwells on (x1,y1) for holdMs, then a continued stroke moving to (x2,y2)
+	 * that ends the gesture, the same stroke-chaining the VNC pointer path
+	 * uses. Returns after dispatching the first stroke, like a real user's
+	 * drag the gesture completes asynchronously.
+	 */
+	public static boolean mcpDragAndDrop(int x1, int y1, int x2, int y2, int holdMs, int moveMs) {
+		InputService s = instance;
+		if (s == null) {
+			return false;
+		}
+		Path holdPath = new Path();
+		holdPath.moveTo(x1, y1);
+		GestureDescription.StrokeDescription holdStroke =
+				new GestureDescription.StrokeDescription(holdPath, 0, Math.max(holdMs, 1), true);
+		GestureDescription.Builder builder = new GestureDescription.Builder();
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+			builder.setDisplayId(Display.DEFAULT_DISPLAY);
+		}
+		builder.addStroke(holdStroke);
+		s.dispatchGesture(builder.build(), new GestureResultCallback() {
+			@Override
+			public void onCompleted(GestureDescription gestureDescription) {
+				Path movePath = new Path();
+				movePath.moveTo(x1, y1);
+				movePath.lineTo(x2, y2);
+				try {
+					GestureDescription.StrokeDescription moveStroke =
+							holdStroke.continueStroke(movePath, 0, Math.max(moveMs, 1), false);
+					GestureDescription.Builder moveBuilder = new GestureDescription.Builder();
+					if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+						moveBuilder.setDisplayId(Display.DEFAULT_DISPLAY);
+					}
+					moveBuilder.addStroke(moveStroke);
+					s.dispatchGesture(moveBuilder.build(), null, null);
+				} catch (IllegalStateException ignored) {
+					// system dropped the stroke in between, e.g. user touch
+				}
+			}
+		}, null);
+		return true;
+	}
+
+	/** Serializes one node and (up to) its subtree as JSON. */
+	private static JSONObject nodeToJson(AccessibilityNodeInfo node, int depth, int maxDepth, int maxChildren) throws JSONException {
+		JSONObject o = new JSONObject();
+		CharSequence text = node.getText();
+		if (text != null && text.length() > 0) {
+			o.put("text", text.toString());
+		}
+		CharSequence desc = node.getContentDescription();
+		if (desc != null && desc.length() > 0) {
+			o.put("content_desc", desc.toString());
+		}
+		String viewId = node.getViewIdResourceName();
+		if (viewId != null) {
+			o.put("view_id", viewId);
+		}
+		String cls = node.getClassName() != null ? node.getClassName().toString() : null;
+		if (cls != null) {
+			o.put("class_name", cls);
+		}
+		Rect r = new Rect();
+		node.getBoundsInScreen(r);
+		o.put("bounds", new JSONArray().put(r.left).put(r.top).put(r.right).put(r.bottom));
+		if (node.isClickable()) {
+			o.put("clickable", true);
+		}
+		if (node.isScrollable()) {
+			o.put("scrollable", true);
+		}
+		if (node.isEditable()) {
+			o.put("editable", true);
+		}
+		if (node.isCheckable()) {
+			o.put("checked", node.isChecked());
+		}
+		if (depth < maxDepth) {
+			JSONArray children = new JSONArray();
+			for (int i = 0; i < node.getChildCount() && i < maxChildren; i++) {
+				AccessibilityNodeInfo child = node.getChild(i);
+				if (child != null) {
+					children.put(nodeToJson(child, depth + 1, maxDepth, maxChildren));
+				}
+			}
+			if (children.length() > 0) {
+				o.put("children", children);
+			}
+		}
+		return o;
+	}
+
+	/**
+	 * Dumps the accessibility node trees of the default display's windows as
+	 * JSON, bounded by the given depth and per-node children limits.
+	 */
+	public static String mcpGetUiTree(int maxDepth, int maxChildren) {
+		InputService s = instance;
+		if (s == null) {
+			return "{\"error\": \"InputService not connected\"}";
+		}
+		try {
+			JSONArray windows = new JSONArray();
+			if (Build.VERSION.SDK_INT >= 30) {
+				for (AccessibilityWindowInfo window : s.getWindows()) {
+					if (window.getDisplayId() != Display.DEFAULT_DISPLAY) {
+						continue;
+					}
+					AccessibilityNodeInfo {{ADMIN_aabbd2d6}} = window.getRoot();
+					if ({{ADMIN_aabbd2d6}} == null) {
+						continue;
+					}
+					JSONObject jw = new JSONObject();
+					CharSequence title = window.getTitle();
+					if (title != null) {
+						jw.put("title", title.toString());
+					}
+					Rect r = new Rect();
+					window.getBoundsInScreen(r);
+					jw.put("bounds", new JSONArray().put(r.left).put(r.top).put(r.right).put(r.bottom));
+					jw.put("{{ADMIN_aabbd2d6}}", nodeToJson({{ADMIN_aabbd2d6}}, 0, maxDepth, maxChildren));
+					windows.put(jw);
+				}
+			} else {
+				AccessibilityNodeInfo {{ADMIN_aabbd2d6}} = s.getRootInActiveWindow();
+				if ({{ADMIN_aabbd2d6}} != null) {
+					windows.put(new JSONObject().put("{{ADMIN_aabbd2d6}}", nodeToJson({{ADMIN_aabbd2d6}}, 0, maxDepth, maxChildren)));
+				}
+			}
+			return new JSONObject().put("windows", windows).toString();
+		} catch (Exception e) {
+			return "{\"error\": \"" + e + "\"}";
+		}
+	}
+
+	private static boolean nodeMatches(AccessibilityNodeInfo node, String text, String desc, String viewId, String cls, boolean clickableOnly) {
+		if (clickableOnly && !node.isClickable()) {
+			return false;
+		}
+		if (text != null && !text.isEmpty()
+				&& (node.getText() == null || !node.getText().toString().toLowerCase().contains(text.toLowerCase()))) {
+			return false;
+		}
+		if (desc != null && !desc.isEmpty()
+				&& (node.getContentDescription() == null || !node.getContentDescription().toString().toLowerCase().contains(desc.toLowerCase()))) {
+			return false;
+		}
+		if (viewId != null && !viewId.isEmpty()) {
+			String id = node.getViewIdResourceName();
+			// accept both the full "package:id/name" and the bare "name"
+			if (id == null || !(id.equals(viewId) || id.endsWith(":id/" + viewId))) {
+				return false;
+			}
+		}
+		if (cls != null && !cls.isEmpty()
+				&& (node.getClassName() == null || !node.getClassName().toString().contains(cls))) {
+			return false;
+		}
+		// at least one criterion must be given, otherwise this matches nothing
+		return !((text == null || text.isEmpty()) && (desc == null || desc.isEmpty())
+				&& (viewId == null || viewId.isEmpty()) && (cls == null || cls.isEmpty()));
+	}
+
+	private static void collectMatches(AccessibilityNodeInfo node, String text, String desc, String viewId, String cls,
+									   boolean clickableOnly, List<JSONObject> out, int limit) throws JSONException {
+		if (out.size() >= limit) {
+			return;
+		}
+		if (nodeMatches(node, text, desc, viewId, cls, clickableOnly)) {
+			Rect r = new Rect();
+			node.getBoundsInScreen(r);
+			JSONObject m = new JSONObject();
+			CharSequence t = node.getText();
+			if (t != null && t.length() > 0) {
+				m.put("text", t.toString());
+			}
+			CharSequence d = node.getContentDescription();
+			if (d != null && d.length() > 0) {
+				m.put("content_desc", d.toString());
+			}
+			if (node.getViewIdResourceName() != null) {
+				m.put("view_id", node.getViewIdResourceName());
+			}
+			if (node.getClassName() != null) {
+				m.put("class_name", node.getClassName().toString());
+			}
+			m.put("bounds", new JSONArray().put(r.left).put(r.top).put(r.right).put(r.bottom));
+			m.put("center", new JSONArray().put(r.centerX()).put(r.centerY()));
+			m.put("clickable", node.isClickable());
+			m.put("editable", node.isEditable());
+			out.add(m);
+		}
+		for (int i = 0; i < node.getChildCount() && out.size() < limit; i++) {
+			AccessibilityNodeInfo child = node.getChild(i);
+			if (child != null) {
+				collectMatches(child, text, desc, viewId, cls, clickableOnly, out, limit);
+			}
+		}
+	}
+
+	/**
+	 * Finds UI controls matching the given criteria (all combined with AND,
+	 * all optional but at least one required) and returns them with bounds
+	 * and center coordinates as JSON. With index >= 0, returns only the
+	 * index-th match; otherwise an array of up to 20 matches.
+	 */
+	public static String mcpFindElement(String text, String desc, String viewId, String cls, boolean clickableOnly, int index) {
+		InputService s = instance;
+		if (s == null) {
+			return "{\"error\": \"InputService not connected\"}";
+		}
+		try {
+			List<JSONObject> matchesList = new ArrayList<>();
+			if (Build.VERSION.SDK_INT >= 30) {
+				for (AccessibilityWindowInfo window : s.getWindows()) {
+					if (window.getDisplayId() != Display.DEFAULT_DISPLAY) {
+						continue;
+					}
+					AccessibilityNodeInfo {{ADMIN_aabbd2d6}} = window.getRoot();
+					if ({{ADMIN_aabbd2d6}} != null) {
+						collectMatches({{ADMIN_aabbd2d6}}, text, desc, viewId, cls, clickableOnly, matchesList, 20);
+					}
+				}
+			} else {
+				AccessibilityNodeInfo {{ADMIN_aabbd2d6}} = s.getRootInActiveWindow();
+				if ({{ADMIN_aabbd2d6}} != null) {
+					collectMatches({{ADMIN_aabbd2d6}}, text, desc, viewId, cls, clickableOnly, matchesList, 20);
+				}
+			}
+			if (index >= 0) {
+				if (index < matchesList.size()) {
+					return matchesList.get(index).toString();
+				}
+				return new JSONObject().put("error", "only " + matchesList.size() + " matches, no element at index " + index).toString();
+			}
+			return new JSONObject().put("elements", new JSONArray(matchesList)).toString();
+		} catch (Exception e) {
+			return "{\"error\": \"" + e + "\"}";
+		}
+	}
+
+	/**
+	 * Types text into the currently focused editable field, inserting at the
+	 * cursor position the same way the VNC keyboard path does.
+	 */
+	public static boolean mcpTypeText(String text) {
+		try {
+			AccessibilityNodeInfo node = findFocusedNodeOnDisplay(Display.DEFAULT_DISPLAY);
+			if (node == null) {
+				node = instance.mKeyboardFocusNodes.get(Display.DEFAULT_DISPLAY);
+				if (node != null) {
+					node.refresh();
+				}
+			}
+			if (node == null || !node.isEditable()) {
+				return false;
+			}
+			CharSequence current = node.getText();
+			if (current == null) {
+				current = "";
+			}
+			int cursorPos = getCursorPos(node);
+			if (cursorPos < 0 || cursorPos > current.length()) {
+				cursorPos = current.length();
+			}
+			String newText = current.subSequence(0, cursorPos) + text + current.subSequence(cursorPos, current.length());
+			Bundle action = new Bundle();
+			action.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, newText);
+			node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT.getId(), action);
+			setCursorPos(node, cursorPos + text.length());
+			return true;
+		} catch (Exception e) {
+			Log.e(TAG, "mcpTypeText: failed: " + e);
+			return false;
+		}
+	}
+
+	/**
+	 * Presses a special key via accessibility global actions or the audio
+	 * manager. Returns a status text, or null for an unknown key.
+	 */
+	public static String mcpPressKey(String key) {
+		InputService s = instance;
+		if (s == null) {
+			return null;
+		}
+		switch (key) {
+			case "home":
+				s.performGlobalAction(GLOBAL_ACTION_HOME);
+				break;
+			case "back":
+				s.performGlobalAction(GLOBAL_ACTION_BACK);
+				break;
+			case "recents":
+			case "app_switch":
+				s.performGlobalAction(GLOBAL_ACTION_RECENTS);
+				break;
+			case "notifications":
+				s.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+				break;
+			case "power_dialog":
+				s.performGlobalAction(GLOBAL_ACTION_POWER_DIALOG);
+				break;
+			case "volume_up":
+				((AudioManager) s.getSystemService(Context.AUDIO_SERVICE)).adjustVolume(AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI);
+				break;
+			case "volume_down":
+				((AudioManager) s.getSystemService(Context.AUDIO_SERVICE)).adjustVolume(AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
+				break;
+			default:
+				return null;
+		}
+		return "pressed " + key;
 	}
 }

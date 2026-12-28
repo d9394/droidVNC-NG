@@ -65,6 +65,7 @@ import androidx.core.app.NotificationCompat;
 import net.christianbeier.droidvnc_ng.capture.mediaprojection.MediaProjectionRequestActivity;
 import net.christianbeier.droidvnc_ng.capture.mediaprojection.MediaProjectionService;
 import net.christianbeier.droidvnc_ng.input.InputRequestActivity;
+import net.christianbeier.droidvnc_ng.mcp.McpServer;
 import net.christianbeier.droidvnc_ng.server.ClientList;
 import net.christianbeier.droidvnc_ng.server.MainServicePersistData;
 import net.christianbeier.droidvnc_ng.server.NotificationRequestActivity;
@@ -369,6 +370,11 @@ public class MainService extends Service {
             Utils.deleteRecursively(clientPath);
             Utils.rename(clientPathTmp, clientPath);
         });
+
+        /*
+            Start the MCP server (no-op when not enabled in settings)
+         */
+        McpServer.start(this);
     }
 
 
@@ -415,6 +421,7 @@ public class MainService extends Service {
 
         stopScreenCapture();
         vncStopServer();
+        McpServer.stop();
         instance = null;
     }
 

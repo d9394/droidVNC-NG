@@ -42,6 +42,9 @@ public class Constants {
     public static final String PREFS_KEY_SETTINGS_CHORD_VOLUME_UP = "settings_chord_volume_up";
     public static final String PREFS_KEY_SETTINGS_CHORD_VOLUME_DOWN = "settings_chord_volume_down";
     public static final String PREFS_KEY_SETTINGS_CHORD_ROTATE = "settings_chord_rotate";
+    public static final String PREFS_KEY_SETTINGS_MCP_ENABLED = "settings_mcp_enabled";
+    public static final String PREFS_KEY_SETTINGS_MCP_PORT = "settings_mcp_port";
+    public static final String PREFS_KEY_SETTINGS_MCP_TOKEN = "settings_mcp_token";
 
     /*
         persisted runtime values shared between components

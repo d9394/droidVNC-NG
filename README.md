@@ -112,6 +112,17 @@ like [MacroDroid](https://www.macrodroid.com/), [Automate](https://llamalab.com/
 
 See the [Intent Interface Docs](doc/Intent-Interface.md) for more details.
 
+### Remote Control via the MCP Interface
+
+droidVNC-NG can expose device control as [Model Context Protocol](https://modelcontextprotocol.io)
+(MCP) tools so AI agents can operate the device remotely: taking screenshots, dumping and searching
+the UI tree, tapping, swiping, dragging, typing and pressing keys.
+
+Enable it in the app's settings with the "MCP Server" switch. The server is a stateless JSON-RPC
+2.0 endpoint at `POST http://<device-ip>:<port>/mcp` (default port 8377, runs whenever the VNC
+server is running). Optionally set an access token which then has to be sent as
+`Authorization: Bearer <token>` or `X-MCP-Token: <token>` header.
+
 ## Building
 
 * After cloning the repo, make sure you have the required git submodules set up via `git submodule update --init`.
