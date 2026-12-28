@@ -1,0 +1,42 @@
+name: Release
+
+on:
+  push:
+    tags: [ "v*" ]
+  workflow_dispatch:
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: 'recursive'
+    - name: set up JDK 21
+      uses: actions/setup-java@v4
+      with:
+        java-version: '21'
+        distribution: 'temurin'
+        cache: gradle
+    - name: Assemble Release Build
+      run: ./gradlew assembleRelease --stacktrace
+    - name: Collect APK
+      run: |
+        VERSION="${GITHUB_REF_NAME:-manual}"
+        mkdir -p dist
+        cp app/build/outputs/apk/release/app-release.apk "dist/droidVNC-NG-${VERSION}.apk"
+        ls -la dist
+    - name: Create GitHub Release with APK
+      if: startsWith(github.ref, 'refs/tags/')
+      uses: softprops/action-gh-release@v2
+      with:
+        files: dist/*.apk
+        generate_release_notes: true
+    - name: Upload APK artifact (manual runs)
+      if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: droidvnc-ng-release-apk
+        path: dist/*.apk
