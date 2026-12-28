@@ -118,10 +118,79 @@ droidVNC-NG can expose device control as [Model Context Protocol](https://modelc
 (MCP) tools so AI agents can operate the device remotely: taking screenshots, dumping and searching
 the UI tree, tapping, swiping, dragging, typing and pressing keys.
 
-Enable it in the app's settings with the "MCP Server" switch. The server is a stateless JSON-RPC
-2.0 endpoint at `POST http://<device-ip>:<port>/mcp` (default port 8377, runs whenever the VNC
-server is running). Optionally set an access token which then has to be sent as
+#### Setup
+
+1. In the app's settings, enable the "MCP Server" switch. Optionally change the "MCP Port"
+   (default 8377) and set an "MCP Token".
+2. Start the VNC server ("Start" button). The MCP endpoint runs whenever the VNC server runs.
+3. Grant the "Input" accessibility permission if you want the interaction tools (click, swipe,
+   typing, ...) to work.
+
+The endpoint is a stateless JSON-RPC 2.0 server (MCP "Streamable HTTP" flavour, `POST` only) at
+`http://<device-ip>:<mcp-port>/mcp`. If a token is configured, requests must carry it as
 `Authorization: Bearer <token>` or `X-MCP-Token: <token>` header.
+
+Screenshot support requires Android 11 or newer. All other tools work from Android 7 on.
+
+#### Connecting an MCP Client
+
+Any MCP client that speaks Streamable HTTP can connect. For example, for a client with a JSON
+configuration file:
+
+```json
+{
+  "mcpServers": {
+    "droidvnc-ng": {
+      "type": "streamable-http",
+      "url": "http://192.168.1.42:8377/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
+
+Omit the `headers` part when no token is configured.
+
+#### Tools
+
+| Tool | Arguments | Description |
+|------|-----------|-------------|
+| `screenshot` | `max_width` (optional) | Take a screenshot, returned as base64 JPEG |
+| `get_ui_tree` | `max_depth`, `max_children` (optional) | Dump the accessibility node tree of the current screen as JSON |
+| `find_element` | `text`, `content_desc`, `view_id`, `class_name`, `clickable_only`, `index` (all optional, at least one) | Find UI controls, returns bounds and center coordinates |
+| `click` | `x`, `y` | Tap at the given coordinates |
+| `long_press` | `x`, `y`, `duration_ms` (optional) | Press and hold |
+| `swipe` | `x1`, `y1`, `x2`, `y2`, `duration_ms` (optional) | Swipe or scroll |
+| `drag_and_drop` | `x1`, `y1`, `x2`, `y2`, `hold_ms`, `duration_ms` (optional) | Drag from one point to another |
+| `type_text` | `text` | Type text into the focused editable field |
+| `press_key` | `key` | Press home/back/recents/notifications/power_dialog/volume_up/volume_down |
+
+#### Talking to it manually
+
+The endpoint is plain JSON-RPC 2.0, so `curl` works too:
+
+```bash
+# initialize
+curl -s http://192.168.1.42:8377/mcp -H 'Content-Type: application/json' -d '{
+  "jsonrpc": "2.0", "id": 1, "method": "initialize",
+  "params": { "protocolVersion": "2025-03-26", "capabilities": {},
+              "clientInfo": { "name": "curl", "version": "0" } } }'
+
+# list tools
+curl -s http://192.168.1.42:8377/mcp -H 'Content-Type: application/json' -d '{
+  "jsonrpc": "2.0", "id": 2, "method": "tools/list" }'
+
+# find a button by text, then click its center
+curl -s http://192.168.1.42:8377/mcp -H 'Content-Type: application/json' -d '{
+  "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+  "params": { "name": "find_element", "arguments": { "text": "Settings", "clickable_only": true } } }'
+curl -s http://192.168.1.42:8377/mcp -H 'Content-Type: application/json' -d '{
+  "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+  "params": { "name": "click", "arguments": { "x": 540, "y": 1200 } } }'
+```
+
+Typical agent flow: `get_ui_tree` or `find_element` to locate controls, `click`/`drag_and_drop`/`swipe`
+to interact, `screenshot` to verify the result. Coordinates are absolute screen pixels.
 
 ## Building
 
