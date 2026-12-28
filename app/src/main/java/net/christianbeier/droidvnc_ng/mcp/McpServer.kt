@@ -232,7 +232,7 @@ object McpServer {
         JSON-RPC / MCP handling
      */
 
-    private class RpcResult(val status: Int, val payload: String?, val sessionHeader: String?)
+    private data class RpcResult(val status: Int, val payload: String?, val sessionHeader: String?)
 
     private fun handleRpc(body: String): RpcResult {
         return try {
