@@ -120,6 +120,10 @@
     <string name="error">Error</string>
     <string name="yes">Yes</string>
     <string name="no">No</string>
+
+    <!-- Keep-alive: battery optimization exemption request -->
+    <string name="keep_alive_battery_title">Keep the server running</string>
+    <string name="keep_alive_battery_message">Your device\'s battery saver may terminate the VNC server even while it runs in the foreground. Allow this app to ignore battery optimizations to make the server more resilient?\n\nDepending on your device, you may also need to enable autostart/permission for the app in your system\'s battery or app management settings.</string>
     <string name="or">or</string>
     <string name="input_a11y_service_description">This allows droidVNC-NG to post input events to the Android operating system, thus allowing remote control from a connected VNC viewer. All entered input is directly posted to Android, no input is logged, saved or shared.</string>
     <string name="input_a11y_title">Accessibility disabled</string>

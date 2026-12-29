@@ -84,6 +84,8 @@
     <string name="yes">是</string>
     <string name="no">否</string>
     <string name="or">或</string>
+    <string name="keep_alive_battery_title">保持伺服器執行</string>
+    <string name="keep_alive_battery_message">即使伺服器在前台執行，裝置的省電策略仍可能終止 VNC 伺服器。是否允許本應用忽略電池最佳化，以增強伺服器的存活能力？\n\n視裝置而定，您可能還需要在系統的電池或應用管理設定中為本應用開啟自啟動/後台權限。</string>
     <string name="input_a11y_service_description">這使得droidVNC-NG可以將輸入事件發佈到Android操作系統，從而可以從連接的VNC查看器進行遠程控制。所有錄入的輸入都直接發佈到Android，沒有任何輸入被記錄、保存或共享。</string>
     <string name="input_a11y_title">無障礙已禁用</string>
     <string name="input_a11y_msg_input">為了能夠遠程控制設備，需要啟用droidVNC-NG的可訪問性。現在是否想啟用可訪問性?</string>

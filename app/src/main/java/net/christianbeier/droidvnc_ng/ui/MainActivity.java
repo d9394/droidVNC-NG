@@ -48,6 +48,7 @@ import androidx.preference.PreferenceManager;
 
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
@@ -136,6 +137,35 @@ public class MainActivity extends AppCompatActivity {
     private Spinner mNetworkInterfaceSpinner;
     private ArrayAdapter<String> mNetworkInterfaceAdapter;
 
+    /**
+     * Offers the user to opt the app out of battery optimizations, as OEM
+     * battery savers like to kill even foreground services otherwise. Both
+     * paths of the dialog continue with starting the server.
+     */
+    private void maybeRequestBatteryOptimizationExemption() {
+        if (Build.VERSION.SDK_INT < 23) {
+            return;
+        }
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm.isIgnoringBatteryOptimizations(getPackageName())) {
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.keep_alive_battery_title)
+                .setMessage(R.string.keep_alive_battery_message)
+                .setPositiveButton(R.string.yes, (dialog, which) -> {
+                    try {
+                        startActivity(new Intent(
+                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (Exception ignored) {
+                        // not supported on this ROM
+                    }
+                })
+                .setNegativeButton(R.string.no, null)
+                .show();
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -167,6 +197,7 @@ public class MainActivity extends AppCompatActivity {
             }
             else {
                 intent.setAction(MainService.ACTION_START);
+                maybeRequestBatteryOptimizationExemption();
             }
             mButtonToggle.setEnabled(false);
 
