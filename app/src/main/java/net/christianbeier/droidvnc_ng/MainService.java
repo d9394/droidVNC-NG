@@ -65,6 +65,7 @@ import androidx.core.app.NotificationCompat;
 import net.christianbeier.droidvnc_ng.capture.mediaprojection.MediaProjectionRequestActivity;
 import net.christianbeier.droidvnc_ng.capture.mediaprojection.MediaProjectionService;
 import net.christianbeier.droidvnc_ng.input.InputRequestActivity;
+import net.christianbeier.droidvnc_ng.keepalive.KeepAlive;
 import net.christianbeier.droidvnc_ng.mcp.McpServer;
 import net.christianbeier.droidvnc_ng.server.ClientList;
 import net.christianbeier.droidvnc_ng.server.MainServicePersistData;
@@ -549,6 +550,7 @@ public class MainService extends Service {
 
                 if (status) {
                     MainServicePersistData.saveLastActiveState(this, true);
+                    KeepAlive.armWatchdog(this);
                     startScreenCapture();
                     registerNSD(name, port);
                     updateNotification(true);
@@ -599,6 +601,7 @@ public class MainService extends Service {
 
                 if(status) {
                     MainServicePersistData.saveLastActiveState(this, true);
+                    KeepAlive.armWatchdog(this);
                     startScreenCapture();
                     registerNSD(name, port);
                     updateNotification(true);
@@ -990,7 +993,23 @@ public class MainService extends Service {
      */
     private void stopSelfByUs() {
         mIsStoppingByUs = true;
+        KeepAlive.cancel(this);
         stopSelf();
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        /*
+            Some ROMs kill the app process when the task is swiped away from
+            the recents screen, even with a running foreground service. Arm a
+            restart alarm as a safety net; if the process (and thus the server)
+            survived, the receiver sees an active server and does nothing.
+         */
+        Log.d(TAG, "onTaskRemoved");
+        if (vncIsActive()) {
+            KeepAlive.scheduleRestart(this);
+        }
+        super.onTaskRemoved(rootIntent);
     }
 
     private void sendBroadcastToOthersAndUs(Intent intent) {
